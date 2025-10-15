@@ -44,14 +44,14 @@
     }
     .nowPrice {
       font-size: 1.8em;
-      color: #d63384; /* 顯著粉紅色 */
+      color: #d63384; /* 粉紅色金額 */
       font-weight: bold;
       text-align: center;
       margin: 6px 0;
     }
     .bidder {
       font-size: 1.4em;
-      color: #007bff; /* 藍色強調競買人 */
+      color: #007bff; /* 藍色競買人 */
       font-weight: bold;
       text-align: center;
       margin-top: 4px;
@@ -102,6 +102,8 @@
       return num.toString().replace(comma, ',');
     }
 
+    let previousCount = 0; // 用來記錄前一次顯示的標數
+
     db.ref("/item").on('value', snapshot => {
       const data = snapshot.val();
       const container = document.getElementById("auctionContainer");
@@ -109,17 +111,20 @@
 
       if (!data) return;
 
-      const items = Object.values(data);
-      const filteredItems = items.filter(item =>
-        item.endAuction == 1 || item.nopeople == 1 || item.belowReserve == 1
-      );
+      // 取出全部 item
+      const items = Object.values(data)
+        .filter(item =>
+          item.endAuction == 1 || item.nopeople == 1 || item.belowReserve == 1
+        )
+        .sort((a, b) => a.itemID - b.itemID); // 依編號排序
 
-      if (filteredItems.length === 0) {
+      if (items.length === 0) {
         container.innerHTML = `<p style="text-align:center;color:#666;">目前尚無已結束的拍賣標。</p>`;
+        previousCount = 0;
         return;
       }
 
-      filteredItems.forEach(item => {
+      items.forEach(item => {
         const card = document.createElement("div");
         card.className = "auction-card";
 
@@ -128,27 +133,26 @@
         title.textContent = `第 ${item.itemID} 標 — ${item.itemName}`;
         card.appendChild(title);
 
-        // 🔹 無人應買
+        // 狀態分類顯示
         if (item.nopeople == 1) {
           const status = document.createElement("div");
           status.className = "status-label status-nopeople";
           status.textContent = "無人應買";
           card.appendChild(status);
-        }
-        // 🔹 未達底價
+        } 
         else if (item.belowReserve == 1) {
           const status = document.createElement("div");
           status.className = "status-label status-below";
           status.textContent = "未達底價";
           card.appendChild(status);
-        }
-        // 🔹 拍賣結束（顯示最高價與競買人號）
+        } 
         else if (item.endAuction == 1) {
           const status = document.createElement("div");
           status.className = "status-label status-end";
           status.textContent = "拍賣結束";
           card.appendChild(status);
 
+          // 顯示最高價與競買人
           if (item.price_detail && item.price_detail.li) {
             const prices = Object.values(item.price_detail.li)
               .filter(p => p.myInputPrice)
@@ -165,16 +169,20 @@
               nowPrice.textContent = `${numberComma(prices[0].myInputPrice)} 元`;
               card.appendChild(nowPrice);
             }
-          } else {
-            const nowPrice = document.createElement("div");
-            nowPrice.className = "nowPrice";
-            nowPrice.textContent = "— 無出價資料 —";
-            card.appendChild(nowPrice);
           }
         }
 
         container.appendChild(card);
       });
+
+      // 🔹 當新標數量增加時，才自動滾動到底
+      if (items.length > previousCount) {
+        window.scrollTo({
+          top: document.body.scrollHeight,
+          behavior: "smooth"
+        });
+      }
+      previousCount = items.length;
     });
   </script>
 </body>

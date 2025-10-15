@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>新北分署動產拍賣紀錄總覽</title>
+  <script src="https://www.gstatic.com/firebasejs/4.12.1/firebase.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: "微軟正黑體", sans-serif;
+      background-color: #f6f8fa;
+      overflow-y: scroll;
+    }
+    h1 {
+      text-align: center;
+      background-color: #3B7C6E;
+      color: white;
+      padding: 12px;
+      font-size: 1.4em;
+      margin: 0;
+    }
+    .auction-container {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      padding: 15px;
+    }
+    .auction-card {
+      background-color: #ffffff;
+      border-radius: 10px;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.1);
+      padding: 14px;
+      transition: 0.2s;
+    }
+    .auction-card:hover {
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    }
+    .auction-title {
+      font-size: 1.2em;
+      font-weight: bold;
+      color: #2b3e50;
+      margin-bottom: 8px;
+    }
+    .nowPrice {
+      font-size: 1.8em;
+      color: #d63384; /* 顯著粉紅色 */
+      font-weight: bold;
+      text-align: center;
+      margin: 6px 0;
+    }
+    .bidder {
+      font-size: 1.4em;
+      color: #007bff; /* 藍色強調競買人 */
+      font-weight: bold;
+      text-align: center;
+      margin-top: 4px;
+    }
+    .status-label {
+      text-align: center;
+      font-weight: bold;
+      color: white;
+      border-radius: 5px;
+      padding: 6px;
+      margin-top: 8px;
+      font-size: 1.2em;
+    }
+    .status-nopeople {
+      background-color: #6c757d;
+    }
+    .status-below {
+      background-color: #f0ad4e;
+    }
+    .status-end {
+      background-color: #28a745;
+    }
+    @media (min-width: 768px) {
+      .auction-container {
+        flex-direction: row;
+        flex-wrap: wrap;
+      }
+      .auction-card {
+        width: calc(50% - 20px);
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>動產拍賣各標喊價紀錄總覽</h1>
+  <div class="auction-container" id="auctionContainer"></div>
+
+  <script>
+    // 🔹 Firebase 設定
+    const firebaseConfig = {
+      databaseURL: "https://auction-88ffa-default-rtdb.firebaseio.com/"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    function numberComma(num) {
+      let comma = /\B(?<!\.\d*)(?=(\d{3})+(?!\d))/g;
+      return num.toString().replace(comma, ',');
+    }
+
+    db.ref("/item").on('value', snapshot => {
+      const data = snapshot.val();
+      const container = document.getElementById("auctionContainer");
+      container.innerHTML = "";
+
+      if (!data) return;
+
+      const items = Object.values(data);
+      const filteredItems = items.filter(item =>
+        item.endAuction == 1 || item.nopeople == 1 || item.belowReserve == 1
+      );
+
+      if (filteredItems.length === 0) {
+        container.innerHTML = `<p style="text-align:center;color:#666;">目前尚無已結束的拍賣標。</p>`;
+        return;
+      }
+
+      filteredItems.forEach(item => {
+        const card = document.createElement("div");
+        card.className = "auction-card";
+
+        const title = document.createElement("div");
+        title.className = "auction-title";
+        title.textContent = `第 ${item.itemID} 標 — ${item.itemName}`;
+        card.appendChild(title);
+
+        // 🔹 無人應買
+        if (item.nopeople == 1) {
+          const status = document.createElement("div");
+          status.className = "status-label status-nopeople";
+          status.textContent = "無人應買";
+          card.appendChild(status);
+        }
+        // 🔹 未達底價
+        else if (item.belowReserve == 1) {
+          const status = document.createElement("div");
+          status.className = "status-label status-below";
+          status.textContent = "未達底價";
+          card.appendChild(status);
+        }
+        // 🔹 拍賣結束（顯示最高價與競買人號）
+        else if (item.endAuction == 1) {
+          const status = document.createElement("div");
+          status.className = "status-label status-end";
+          status.textContent = "拍賣結束";
+          card.appendChild(status);
+
+          if (item.price_detail && item.price_detail.li) {
+            const prices = Object.values(item.price_detail.li)
+              .filter(p => p.myInputPrice)
+              .sort((a, b) => b.myInputPrice - a.myInputPrice);
+
+            if (prices.length > 0) {
+              const bidder = document.createElement("div");
+              bidder.className = "bidder";
+              bidder.textContent = `${prices[0].myInputPeople} 號競買人`;
+              card.appendChild(bidder);
+
+              const nowPrice = document.createElement("div");
+              nowPrice.className = "nowPrice";
+              nowPrice.textContent = `${numberComma(prices[0].myInputPrice)} 元`;
+              card.appendChild(nowPrice);
+            }
+          } else {
+            const nowPrice = document.createElement("div");
+            nowPrice.className = "nowPrice";
+            nowPrice.textContent = "— 無出價資料 —";
+            card.appendChild(nowPrice);
+          }
+        }
+
+        container.appendChild(card);
+      });
+    });
+  </script>
+</body>
+</html>

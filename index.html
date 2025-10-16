@@ -31,10 +31,14 @@
       border-radius: 10px;
       box-shadow: 0 3px 8px rgba(0,0,0,0.1);
       padding: 14px;
-      transition: 0.2s;
+      transition: 0.4s;
     }
-    .auction-card:hover {
-      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    .auction-card.flash {
+      animation: flashHighlight 2s ease-out;
+    }
+    @keyframes flashHighlight {
+      0% { box-shadow: 0 0 20px 6px rgba(255,255,0,0.9); }
+      100% { box-shadow: 0 3px 8px rgba(0,0,0,0.1); }
     }
     .auction-title {
       font-size: 1.2em;
@@ -44,14 +48,14 @@
     }
     .nowPrice {
       font-size: 1.8em;
-      color: #d63384; /* 粉紅色金額 */
+      color: #d63384;
       font-weight: bold;
       text-align: center;
       margin: 6px 0;
     }
     .bidder {
       font-size: 1.4em;
-      color: #007bff; /* 藍色競買人 */
+      color: #007bff;
       font-weight: bold;
       text-align: center;
       margin-top: 4px;
@@ -65,15 +69,12 @@
       margin-top: 8px;
       font-size: 1.2em;
     }
-    .status-nopeople {
-      background-color: #6c757d;
-    }
-    .status-below {
-      background-color: #f0ad4e;
-    }
-    .status-end {
-      background-color: #28a745;
-    }
+    .status-nopeople { background-color: #6c757d; }
+    .status-below { background-color: #f0ad4e; }
+    .status-end { background-color: #28a745; }
+    .status-temp { background-color: #ffc107; color: black; }
+    .status-empty { background-color: #999; }
+
     @media (min-width: 768px) {
       .auction-container {
         flex-direction: row;
@@ -90,7 +91,6 @@
   <div class="auction-container" id="auctionContainer"></div>
 
   <script>
-    // 🔹 Firebase 設定
     const firebaseConfig = {
       databaseURL: "https://auction-88ffa-default-rtdb.firebaseio.com/"
     };
@@ -98,33 +98,34 @@
     const db = firebase.database();
 
     function numberComma(num) {
-      let comma = /\B(?<!\.\d*)(?=(\d{3})+(?!\d))/g;
-      return num.toString().replace(comma, ',');
+      return num.toString().replace(/\B(?<!\.\d*)(?=(\d{3})+(?!\d))/g, ',');
     }
 
-    let previousCount = 0; // 用來記錄前一次顯示的標數
+    let previousCount = 0;
 
     db.ref("/item").on('value', snapshot => {
       const data = snapshot.val();
       const container = document.getElementById("auctionContainer");
       container.innerHTML = "";
-
       if (!data) return;
 
-      // 取出全部 item
-      const items = Object.values(data)
-        .filter(item =>
-          item.endAuction == 1 || item.nopeople == 1 || item.belowReserve == 1
-        )
-        .sort((a, b) => a.itemID - b.itemID); // 依編號排序
+      const allItems = Object.values(data).sort((a, b) => a.itemID - b.itemID);
+      const lastItem = allItems[allItems.length - 1]; // 🔸 最後一標
 
-      if (items.length === 0) {
+      const filteredItems = allItems.filter(item =>
+        item.endAuction == 1 ||
+        item.nopeople == 1 ||
+        item.belowReserve == 1 ||
+        (item.itemID === lastItem.itemID && item.price_detail && item.price_detail.li)
+      );
+
+      if (filteredItems.length === 0) {
         container.innerHTML = `<p style="text-align:center;color:#666;">目前尚無已結束的拍賣標。</p>`;
         previousCount = 0;
         return;
       }
 
-      items.forEach(item => {
+      filteredItems.forEach(item => {
         const card = document.createElement("div");
         card.className = "auction-card";
 
@@ -133,7 +134,7 @@
         title.textContent = `第 ${item.itemID} 標 — ${item.itemName}`;
         card.appendChild(title);
 
-        // 狀態分類顯示
+        // 狀態顯示邏輯
         if (item.nopeople == 1) {
           const status = document.createElement("div");
           status.className = "status-label status-nopeople";
@@ -152,38 +153,57 @@
           status.textContent = "拍賣結束";
           card.appendChild(status);
 
-          // 顯示最高價與競買人
           if (item.price_detail && item.price_detail.li) {
-            const prices = Object.values(item.price_detail.li)
-              .filter(p => p.myInputPrice)
-              .sort((a, b) => b.myInputPrice - a.myInputPrice);
-
-            if (prices.length > 0) {
-              const bidder = document.createElement("div");
-              bidder.className = "bidder";
-              bidder.textContent = `${prices[0].myInputPeople} 號競買人`;
-              card.appendChild(bidder);
-
-              const nowPrice = document.createElement("div");
-              nowPrice.className = "nowPrice";
-              nowPrice.textContent = `${numberComma(prices[0].myInputPrice)} 元`;
-              card.appendChild(nowPrice);
-            }
+            showHighestPrice(card, item);
+          } else {
+            const empty = document.createElement("div");
+            empty.className = "status-label status-empty";
+            empty.textContent = "未出價即結束";
+            card.appendChild(empty);
           }
+        }
+        else if (item.itemID === lastItem.itemID && item.price_detail && item.price_detail.li) {
+          const status = document.createElement("div");
+          status.className = "status-label status-temp";
+          status.textContent = "尚未結束（暫顯示最高價）";
+          card.appendChild(status);
+          showHighestPrice(card, item);
         }
 
         container.appendChild(card);
       });
 
-      // 🔹 當新標數量增加時，才自動滾動到底
-      if (items.length > previousCount) {
-        window.scrollTo({
-          top: document.body.scrollHeight,
-          behavior: "smooth"
-        });
+      // 🔹 有新標時閃爍＋自動滑動
+      if (filteredItems.length > previousCount) {
+        const newCard = container.lastElementChild;
+        if (newCard) {
+          newCard.classList.add("flash");
+          setTimeout(() => newCard.classList.remove("flash"), 2000);
+        }
+        window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
       }
-      previousCount = items.length;
+
+      previousCount = filteredItems.length;
     });
+
+    // 共用最高價顯示函式
+    function showHighestPrice(card, item) {
+      const prices = Object.values(item.price_detail.li)
+        .filter(p => p.myInputPrice)
+        .sort((a, b) => b.myInputPrice - a.myInputPrice);
+
+      if (prices.length > 0) {
+        const bidder = document.createElement("div");
+        bidder.className = "bidder";
+        bidder.textContent = `${prices[0].myInputPeople} 號競買人`;
+        card.appendChild(bidder);
+
+        const nowPrice = document.createElement("div");
+        nowPrice.className = "nowPrice";
+        nowPrice.textContent = `${numberComma(prices[0].myInputPrice)} 元`;
+        card.appendChild(nowPrice);
+      }
+    }
   </script>
 </body>
 </html>
